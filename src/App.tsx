@@ -33,7 +33,6 @@ import {
   setStoredScriptUrl,
   submitAdminDecision,
   submitNewClaim,
-  submitRevisionClaim,
 } from './services/googleWorkspace';
 import {
   AppConfig,
@@ -71,9 +70,6 @@ function MainApp() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('employee_history');
   const [formOpen, setFormOpen] = useState(false);
-  const [editingClaim, setEditingClaim] = useState<ReimbursementClaim | null>(
-    null
-  );
   const [inspectingClaim, setInspectingClaim] =
     useState<ReimbursementClaim | null>(null);
   const [isMutating, setIsMutating] = useState(false);
@@ -200,24 +196,16 @@ function MainApp() {
 
   const handleSubmitClaim = async (
     payload: ClaimFormPayload,
-    claimToRevise: ReimbursementClaim | null
+    _claimToRevise: ReimbursementClaim | null
   ) => {
     if (!user?.email || !bundle) return;
     setIsMutating(true);
     setDataError(null);
     try {
       const idToken = await getVerifiedIdToken();
-      if (claimToRevise) {
-        await submitRevisionClaim(scriptUrl, idToken, claimToRevise, payload);
-        showToast(
-          `Revisi ${claimToRevise.id} berhasil dikirim untuk tinjauan ulang.`
-        );
-      } else {
-        const claimId = await submitNewClaim(scriptUrl, idToken, payload);
-        showToast(`Pengajuan ${claimId} berhasil disimpan ke Spreadsheet.`);
-      }
+      const claimId = await submitNewClaim(scriptUrl, idToken, payload);
+      showToast(`Pengajuan ${claimId} berhasil disimpan ke Spreadsheet.`);
       setFormOpen(false);
-      setEditingClaim(null);
       await refreshWorkspace(scriptUrl, user);
     } catch (err) {
       setDataError(
@@ -491,7 +479,6 @@ function MainApp() {
               <button
                 type="button"
                 onClick={() => {
-                  setEditingClaim(null);
                   setFormOpen(true);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-md bg-[#ef8423] px-4 py-2 text-xs font-semibold text-white hover:bg-[#d97318] whitespace-nowrap"
@@ -550,11 +537,6 @@ function MainApp() {
               admin2Name={admin2Name}
               isLoading={isLoadingData && !bundle}
               onOpenNewClaim={() => {
-                setEditingClaim(null);
-                setFormOpen(true);
-              }}
-              onReviseClaim={(claim) => {
-                setEditingClaim(claim);
                 setFormOpen(true);
               }}
               onInspectClaim={(claim) => setInspectingClaim(claim)}
@@ -572,6 +554,7 @@ function MainApp() {
             <AdminDashboard
               claims={bundle?.claims || []}
               users={bundle?.users || []}
+              scriptUrl={scriptUrl}
               role={role}
               admin1Name={admin1Name}
               admin2Name={admin2Name}
@@ -582,17 +565,16 @@ function MainApp() {
         </main>
       </div>
 
-      {/* Employee Claim Submission / Revision Modal */}
+      {/* Employee Claim Submission Modal */}
       {!isAdminOrOwner && (
         <ClaimFormModal
           open={formOpen}
-          editingClaim={editingClaim}
+          editingClaim={null}
           admin1Name={admin1Name}
           admin2Name={admin2Name}
           isSubmitting={isMutating}
           onClose={() => {
             setFormOpen(false);
-            setEditingClaim(null);
           }}
           onSubmit={handleSubmitClaim}
         />
@@ -601,6 +583,15 @@ function MainApp() {
       {/* Claim Detail & Receipt Preview Modal */}
       <ClaimDetailModal
         claim={inspectingClaim}
+        employeeProfile={
+          inspectingClaim
+            ? bundle?.users.find(
+                (u) =>
+                  u.email.toLowerCase() ===
+                  inspectingClaim.employeeEmail.toLowerCase()
+              ) || null
+            : null
+        }
         scriptUrl={scriptUrl}
         role={role}
         admin1Name={admin1Name}
@@ -608,14 +599,6 @@ function MainApp() {
         isUpdating={isMutating}
         onClose={() => setInspectingClaim(null)}
         onAdminDecision={handleAdminDecision}
-        onReviseClick={
-          !isAdminOrOwner
-            ? (claim) => {
-                setEditingClaim(claim);
-                setFormOpen(true);
-              }
-            : undefined
-        }
       />
     </div>
   );

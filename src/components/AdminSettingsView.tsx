@@ -12,10 +12,17 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { parseDriveFolderId } from '../services/googleWorkspace';
+import {
+  BRANCH_OPTIONS,
+  JOB_LEVEL_OPTIONS,
+  JOB_POSITION_OPTIONS,
+  ORGANIZATION_OPTIONS,
+} from '../constants/hrOptions';
 import { AppConfig, UserRole, WhitelistUser } from '../types/reimbursement';
 import { buildAppsScriptCode } from '../utils/appsScriptTemplate';
 import { ConfirmModal } from './ConfirmModal';
 import { PaginationBar } from './PaginationBar';
+import { SearchableSelect } from './SearchableSelect';
 
 interface AdminSettingsViewProps {
   config: AppConfig;
@@ -386,51 +393,67 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                  <label
+                    htmlFor="select-organization"
+                    className="block text-xs font-medium text-slate-600 mb-1"
+                  >
                     Organization
                   </label>
-                  <input
-                    type="text"
+                  <SearchableSelect
+                    id="select-organization"
                     value={newOrganization}
-                    onChange={(e) => setNewOrganization(e.target.value)}
-                    placeholder="Operations"
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs focus:border-[#ef8423] focus:outline-none"
+                    onChange={setNewOrganization}
+                    options={ORGANIZATION_OPTIONS}
+                    placeholder="Pilih Organization..."
+                    searchPlaceholder="Cari organization..."
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                  <label
+                    htmlFor="select-job-position"
+                    className="block text-xs font-medium text-slate-600 mb-1"
+                  >
                     Job Position
                   </label>
-                  <input
-                    type="text"
+                  <SearchableSelect
+                    id="select-job-position"
                     value={newJobPosition}
-                    onChange={(e) => setNewJobPosition(e.target.value)}
-                    placeholder="Account Executive"
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs focus:border-[#ef8423] focus:outline-none"
+                    onChange={setNewJobPosition}
+                    options={JOB_POSITION_OPTIONS}
+                    placeholder="Pilih Job Position..."
+                    searchPlaceholder="Cari job position..."
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                  <label
+                    htmlFor="select-job-level"
+                    className="block text-xs font-medium text-slate-600 mb-1"
+                  >
                     Job Level
                   </label>
-                  <input
-                    type="text"
+                  <SearchableSelect
+                    id="select-job-level"
                     value={newJobLevel}
-                    onChange={(e) => setNewJobLevel(e.target.value)}
-                    placeholder="Staff / Supervisor"
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs focus:border-[#ef8423] focus:outline-none"
+                    onChange={setNewJobLevel}
+                    options={JOB_LEVEL_OPTIONS}
+                    placeholder="Pilih Job Level..."
+                    searchPlaceholder="Cari job level..."
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                  <label
+                    htmlFor="select-branch-name"
+                    className="block text-xs font-medium text-slate-600 mb-1"
+                  >
                     Branch Name
                   </label>
-                  <input
-                    type="text"
+                  <SearchableSelect
+                    id="select-branch-name"
                     value={newBranchName}
-                    onChange={(e) => setNewBranchName(e.target.value)}
-                    placeholder="Jakarta HQ"
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs focus:border-[#ef8423] focus:outline-none"
+                    onChange={setNewBranchName}
+                    options={BRANCH_OPTIONS}
+                    placeholder="Pilih Branch Name..."
+                    searchPlaceholder="Cari cabang..."
                   />
                 </div>
                 <div className="sm:col-span-2">

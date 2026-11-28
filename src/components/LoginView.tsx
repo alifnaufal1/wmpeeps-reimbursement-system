@@ -58,11 +58,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <ShieldCheck className="h-5 w-5 shrink-0 text-[#ef8423] mt-0.5" />
             <div>
               <p className="text-sm font-semibold text-white">
-                02. Wajib Persetujuan Dua Admin
+                02. Tinjauan & Persetujuan Admin
               </p>
               <p className="text-xs text-slate-300 mt-0.5">
-                Setiap pengajuan ditinjau independen oleh Mbak Mia dan Mas Akbar hingga
-                mencapai status disetujui penuh.
+                Setiap pengajuan ditinjau melalui portal dengan keputusan akhir oleh
+                Admin 1 (Mbak Mia) dan riwayat tersimpan rapi di Spreadsheet.
               </p>
             </div>
           </div>

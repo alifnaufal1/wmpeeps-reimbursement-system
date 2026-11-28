@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Eye, Search } from 'lucide-react';
+import { Download, Eye, FileDown, Search } from 'lucide-react';
 import {
   OverallStatus,
   ReimbursementClaim,
@@ -11,12 +11,14 @@ import {
   formatDateId,
   formatRupiah,
 } from '../utils/formatters';
+import { downloadClaimPdf } from '../utils/pdfExport';
 import { PaginationBar } from './PaginationBar';
 import { AdminApprovalCell, OverallStatusText } from './StatusText';
 
 interface AdminDashboardProps {
   claims: ReimbursementClaim[];
   users?: WhitelistUser[];
+  scriptUrl: string;
   role: ResolvedSessionRole;
   admin1Name: string;
   admin2Name: string;
@@ -29,6 +31,7 @@ type AdminFilter = 'ALL' | 'NEEDS_MY_ACTION' | OverallStatus;
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   claims,
   users = [],
+  scriptUrl,
   role,
   admin1Name,
   admin2Name,
@@ -46,28 +49,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
 
   const needsMyAction = (c: ReimbursementClaim) => {
-    if (c.overallStatus === 'Perlu Revisi' || c.overallStatus === 'Disetujui') {
+    if (c.overallStatus === 'Ditolak' || c.overallStatus === 'Disetujui') {
       return false;
     }
     if (role === 'admin_1') return c.statusAdmin1 === 'PENDING';
-    if (role === 'admin_2') return c.statusAdmin2 === 'PENDING';
+    if (role === 'admin_2') {
+      return c.statusAdmin1 === 'PENDING' && c.statusAdmin2 === 'PENDING';
+    }
     return c.statusAdmin1 === 'PENDING' || c.statusAdmin2 === 'PENDING';
+  };
+
+  const handleDownloadPdf = async (
+    claim: ReimbursementClaim,
+    profile?: WhitelistUser
+  ) => {
+    setDownloadingPdfId(claim.id);
+    try {
+      await downloadClaimPdf({
+        claim,
+        employeeProfile: profile || null,
+        admin1Name,
+        admin2Name,
+        scriptUrl,
+      });
+    } finally {
+      setDownloadingPdfId(null);
+    }
   };
 
   const metrics = useMemo(() => {
     const myQueue = claims.filter(needsMyAction);
-    const partial = claims.filter((c) => c.overallStatus === 'Disetujui 1/2');
+    const waitingAdmin1 = claims.filter(
+      (c) => c.overallStatus === 'Menunggu Admin 1'
+    );
     const approved = claims.filter((c) => c.overallStatus === 'Disetujui');
     const approvedNominal = approved.reduce((s, c) => s + c.amount, 0);
-    const revisions = claims.filter((c) => c.overallStatus === 'Perlu Revisi');
+    const rejected = claims.filter((c) => c.overallStatus === 'Ditolak');
     return {
       myQueueCount: myQueue.length,
-      partialCount: partial.length,
+      waitingAdmin1Count: waitingAdmin1.length,
       approvedCount: approved.length,
       approvedNominal,
-      revisionsCount: revisions.length,
+      rejectedCount: rejected.length,
     };
   }, [claims, role]);
 
@@ -116,10 +142,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ? [{ value: 'NEEDS_MY_ACTION' as AdminFilter, label: 'Perlu Tindakan Saya' }]
       : []),
     { value: 'ALL', label: 'Semua Klaim' },
-    { value: 'Menunggu', label: 'Menunggu (0/2)' },
-    { value: 'Disetujui 1/2', label: 'Disetujui 1/2' },
-    { value: 'Disetujui', label: 'Disetujui (2/2)' },
-    { value: 'Perlu Revisi', label: 'Perlu Revisi' },
+    { value: 'Menunggu', label: 'Menunggu' },
+    { value: 'Menunggu Admin 1', label: `Menunggu ${admin1Name}` },
+    { value: 'Disetujui', label: 'Disetujui' },
+    { value: 'Ditolak', label: 'Ditolak' },
   ];
 
   return (
@@ -144,25 +170,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {metrics.myQueueCount}
           </p>
           <p className="mt-1 text-xs text-slate-600">
-            Belum Anda tinjau / approve
+            Belum Anda tinjau
           </p>
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
           <p className="text-xs font-medium text-slate-500">
-            Menunggu Admin Kedua (1/2)
+            Menunggu Keputusan {admin1Name}
           </p>
           <p className="mt-1.5 font-mono text-2xl font-bold text-[#033367] tabular-nums">
-            {metrics.partialCount}
+            {metrics.waitingAdmin1Count}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Sudah 1 persetujuan admin
+            Sudah ditinjau {admin2Name}
           </p>
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
           <p className="text-xs font-medium text-slate-500">
-            Disetujui Penuh (2/2)
+            Disetujui
           </p>
           <p className="mt-1.5 font-mono text-2xl font-bold text-[#16A34A] tabular-nums">
             {formatRupiah(metrics.approvedNominal)}
@@ -174,13 +200,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
         <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
           <p className="text-xs font-medium text-slate-500">
-            Dikembalikan untuk Revisi
+            Ditolak
           </p>
           <p className="mt-1.5 font-mono text-2xl font-bold text-[#DC2626] tabular-nums">
-            {metrics.revisionsCount}
+            {metrics.rejectedCount}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Menunggu perbaikan karyawan
+            Tersimpan di riwayat karyawan
           </p>
         </div>
       </div>
@@ -257,10 +283,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <th className="px-4 py-3 whitespace-nowrap">Kategori & Alasan</th>
                   <th className="px-4 py-3 text-right whitespace-nowrap">Nominal</th>
                   <th className="px-4 py-3 whitespace-nowrap">
-                    status_admin_1 ({admin1Name})
+                    Status Admin 1 ({admin1Name})
                   </th>
                   <th className="px-4 py-3 whitespace-nowrap">
-                    status_admin_2 ({admin2Name})
+                    Status Admin 2 ({admin2Name})
                   </th>
                   <th className="px-4 py-3 whitespace-nowrap">Status Akhir</th>
                   <th className="px-5 py-3 text-right whitespace-nowrap">Tinjau</th>
@@ -343,20 +369,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <OverallStatusText status={claim.overallStatus} />
                     </td>
                     <td className="px-5 py-3 align-top text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => onInspectClaim(claim)}
-                        className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                          needsMyAction(claim)
-                            ? 'bg-[#ef8423] text-white hover:bg-[#d97318]'
-                            : 'border border-slate-300 bg-white text-[#033367] hover:bg-slate-50'
-                        }`}
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        <span>
-                          {needsMyAction(claim) ? 'Tinjau & Bukti' : 'Detail'}
-                        </span>
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadPdf(claim, profile)}
+                          disabled={downloadingPdfId === claim.id}
+                          title="Unduh riwayat ini sebagai PDF"
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#272422] hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <FileDown className="h-3.5 w-3.5 text-[#033367]" />
+                          <span>
+                            {downloadingPdfId === claim.id ? 'PDF...' : 'PDF'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onInspectClaim(claim)}
+                          className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            needsMyAction(claim)
+                              ? 'bg-[#ef8423] text-white hover:bg-[#d97318]'
+                              : 'border border-slate-300 bg-white text-[#033367] hover:bg-slate-50'
+                          }`}
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>
+                            {needsMyAction(claim) ? 'Tinjau & Bukti' : 'Detail'}
+                          </span>
+                        </button>
+                      </div>
                       </td>
                     </tr>
                   );

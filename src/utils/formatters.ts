@@ -38,14 +38,14 @@ export function computeOverallStatus(
   statusAdmin1: ApprovalStatus,
   statusAdmin2: ApprovalStatus
 ): OverallStatus {
-  if (statusAdmin1 === 'REJECTED' || statusAdmin2 === 'REJECTED') {
-    return 'Perlu Revisi';
+  if (statusAdmin1 === 'REJECTED') {
+    return 'Ditolak';
   }
-  if (statusAdmin1 === 'APPROVED' && statusAdmin2 === 'APPROVED') {
+  if (statusAdmin1 === 'APPROVED') {
     return 'Disetujui';
   }
-  if (statusAdmin1 === 'APPROVED' || statusAdmin2 === 'APPROVED') {
-    return 'Disetujui 1/2';
+  if (statusAdmin2 === 'APPROVED' || statusAdmin2 === 'REJECTED') {
+    return 'Menunggu Admin 1';
   }
   return 'Menunggu';
 }

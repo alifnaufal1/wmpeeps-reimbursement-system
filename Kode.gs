@@ -360,7 +360,7 @@ function handleSubmitClaim_(ss, cfg, users, authUser, payload) {
   notifyAdminsSafe_(cfg, {
     subject: '[WM.PEEPS] Pengajuan Baru ' + claimId + ' — ' + employeeName,
     body:
-      'Terdapat pengajuan reimbursement baru yang menunggu 2 approval (status_admin_1 & status_admin_2):\n\n' +
+      'Terdapat pengajuan reimbursement baru yang menunggu persetujuan Admin 1:\n\n' +
       '- ID Klaim: ' + claimId + '\n' +
       '- Karyawan: ' + employeeName + ' (' + authUser.email + ')\n' +
       (profile && profile.organization ? '- Divisi / Cabang: ' + profile.organization + ' · ' + profile.branchName + '\n' : '') +
@@ -386,6 +386,10 @@ function handleReviseClaim_(ss, cfg, authUser, payload) {
   const ownerEmail = String(existing[COL.EMPLOYEE_EMAIL - 1] || '').toLowerCase().trim();
   if (ownerEmail !== authUser.email) {
     throw new Error('Anda tidak memiliki izin untuk merevisi klaim milik karyawan lain.');
+  }
+  const currentS1 = String(existing[COL.STATUS_ADMIN_1 - 1] || 'PENDING').toUpperCase();
+  if (currentS1 === 'REJECTED') {
+    throw new Error('Klaim yang sudah ditolak tidak dapat direvisi.');
   }
 
   let receiptFileId = String(existing[COL.RECEIPT_FILE_ID - 1] || '');
@@ -466,11 +470,15 @@ function handleAdminDecision_(ss, cfg, resolvedRole, payload) {
   const rowNum = findClaimRowById_(sheet, claimId);
   if (rowNum < 2) throw new Error('Data klaim tidak ditemukan.');
 
-  const row = sheet.getRange(rowNum, 1, 1, 21).getValues()[0];
+  const row = sheet.getRange(rowNum, 1, 1, 23).getValues()[0];
   const nowIso = new Date().toISOString();
 
   let status1 = String(row[COL.STATUS_ADMIN_1 - 1] || 'PENDING').toUpperCase();
   let status2 = String(row[COL.STATUS_ADMIN_2 - 1] || 'PENDING').toUpperCase();
+
+  if (resolvedRole === 'admin_2' && (status1 === 'APPROVED' || status1 === 'REJECTED')) {
+    throw new Error('Klaim ini sudah diputuskan oleh Admin 1 dan tidak perlu menunggu Admin 2.');
+  }
 
   if (resolvedRole === 'admin_1') {
     status1 = decision;
@@ -485,7 +493,7 @@ function handleAdminDecision_(ss, cfg, resolvedRole, payload) {
   sheet.getRange(rowNum, COL.OVERALL_STATUS).setValue(overall);
 
   const empEmail = String(row[COL.EMPLOYEE_EMAIL - 1] || '').trim();
-  if (empEmail && (overall === 'Disetujui' || overall === 'Perlu Revisi')) {
+  if (empEmail && (overall === 'Disetujui' || overall === 'Ditolak')) {
     try {
       MailApp.sendEmail(
         empEmail,
@@ -844,9 +852,9 @@ function uploadBase64ToDrive_(folderId, base64Data, fileName, mimeType) {
 }
 
 function computeOverallStatus_(s1, s2) {
-  if (s1 === 'REJECTED' || s2 === 'REJECTED') return 'Perlu Revisi';
-  if (s1 === 'APPROVED' && s2 === 'APPROVED') return 'Disetujui';
-  if (s1 === 'APPROVED' || s2 === 'APPROVED') return 'Disetujui 1/2';
+  if (s1 === 'REJECTED') return 'Ditolak';
+  if (s1 === 'APPROVED') return 'Disetujui';
+  if (s2 === 'APPROVED' || s2 === 'REJECTED') return 'Menunggu Admin 1';
   return 'Menunggu';
 }
 
@@ -899,10 +907,10 @@ function sendDailyPendingDigest() {
   const p2 = [];
 
   claims.forEach(function (c) {
-    if (c.overallStatus === 'Disetujui' || c.overallStatus === 'Perlu Revisi') return;
+    if (c.overallStatus === 'Disetujui' || c.overallStatus === 'Ditolak') return;
     const item = c.id + ' — ' + c.employeeName + ' (' + formatIdr_(c.amount) + ')';
     if (c.statusAdmin1 === 'PENDING') p1.push(item);
-    if (c.statusAdmin2 === 'PENDING') p2.push(item);
+    if (c.statusAdmin2 === 'PENDING' && c.statusAdmin1 === 'PENDING') p2.push(item);
   });
 
   if (p1.length && cfg.admin_1_email) {

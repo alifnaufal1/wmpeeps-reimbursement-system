@@ -2,22 +2,26 @@ import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ExternalLink,
+  FileDown,
   FileText,
-  RotateCcw,
   X,
+  XCircle,
 } from 'lucide-react';
 import { fetchReceiptPreview } from '../services/googleWorkspace';
 import { getVerifiedIdToken } from '../services/firebaseAuth';
 import {
   ReimbursementClaim,
   ResolvedSessionRole,
+  WhitelistUser,
 } from '../types/reimbursement';
 import { formatDateId, formatDateTimeId, formatRupiah } from '../utils/formatters';
+import { downloadClaimPdf } from '../utils/pdfExport';
 import { ConfirmModal } from './ConfirmModal';
 import { AdminApprovalCell, OverallStatusText } from './StatusText';
 
 interface ClaimDetailModalProps {
   claim: ReimbursementClaim | null;
+  employeeProfile?: WhitelistUser | null;
   scriptUrl: string;
   role: ResolvedSessionRole;
   admin1Name: string;
@@ -30,11 +34,11 @@ interface ClaimDetailModalProps {
     decision: 'APPROVED' | 'REJECTED',
     note: string
   ) => Promise<void>;
-  onReviseClick?: (claim: ReimbursementClaim) => void;
 }
 
 export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   claim,
+  employeeProfile,
   scriptUrl,
   role,
   admin1Name,
@@ -42,7 +46,6 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   isUpdating,
   onClose,
   onAdminDecision,
-  onReviseClick,
 }) => {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -54,6 +57,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
   const [pendingDecision, setPendingDecision] = useState<
     'APPROVED' | 'REJECTED' | null
   >(null);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   useEffect(() => {
     setRejectMode(false);
@@ -144,7 +148,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
       return;
     }
     if (!decisionNote.trim() || decisionNote.trim().length < 4) {
-      setNoteError('Alasan penolakan wajib diisi agar karyawan bisa merevisi.');
+      setNoteError('Alasan penolakan wajib diisi.');
       return;
     }
     setNoteError(null);
@@ -156,6 +160,27 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
     const dec = pendingDecision;
     setPendingDecision(null);
     await onAdminDecision(claim, activeAdminSlot, dec, decisionNote);
+  };
+
+  const isAdminViewer =
+    role === 'admin_1' || role === 'admin_2' || role === 'setup_owner';
+
+  const isFinalizedByAdmin1 =
+    claim.statusAdmin1 === 'APPROVED' || claim.statusAdmin1 === 'REJECTED';
+
+  const handleDownloadPdf = async () => {
+    setIsDownloadingPdf(true);
+    try {
+      await downloadClaimPdf({
+        claim,
+        employeeProfile: employeeProfile || null,
+        admin1Name,
+        admin2Name,
+        scriptUrl,
+      });
+    } finally {
+      setIsDownloadingPdf(false);
+    }
   };
 
   const isImage = claim.receiptMime.startsWith('image/');
@@ -171,7 +196,7 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
       >
         <div className="flex w-full max-w-4xl max-h-[92vh] flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl">
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
+          <div className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4 gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <span
                 id="detail-modal-title"
@@ -181,21 +206,29 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
               </span>
               <span className="text-slate-300">/</span>
               <OverallStatusText status={claim.overallStatus} />
-              {claim.revisionCount > 0 && (
-                <span className="text-xs text-slate-500">
-                  · Revisi ke-{claim.revisionCount}
-                </span>
-              )}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isUpdating}
-              className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-[#272422]"
-              aria-label="Tutup detail"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-2">
+              {isAdminViewer && (
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={isDownloadingPdf}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#033367] hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                >
+                  <FileDown className="h-3.5 w-3.5" />
+                  <span>{isDownloadingPdf ? 'Menyiapkan PDF...' : 'Unduh PDF'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isUpdating}
+                className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-[#272422]"
+                aria-label="Tutup detail"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           {/* Body Split */}
@@ -312,93 +345,84 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
                     Tindakan Anda ({activeAdminName})
                   </p>
 
-                  {rejectMode && (
-                    <div className="space-y-2 rounded-md bg-[#fde7c2] p-3">
-                      <label
-                        htmlFor="reject-note"
-                        className="block text-xs font-semibold text-[#0a172e]"
-                      >
-                        Alasan Penolakan (wajib untuk revisi karyawan)
-                      </label>
-                      <textarea
-                        id="reject-note"
-                        rows={2}
-                        value={decisionNote}
-                        onChange={(e) => setDecisionNote(e.target.value)}
-                        placeholder="Contoh: Foto struk terpotong pada bagian total pembayaran."
-                        className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#272422] focus:border-[#ef8423] focus:outline-none"
-                      />
-                      {noteError && (
-                        <p className="text-xs text-[#DC2626]">{noteError}</p>
+                  {activeAdminSlot === 'admin_2' && isFinalizedByAdmin1 ? (
+                    <div className="rounded-md bg-[#fde7c2] px-3.5 py-2.5 text-xs text-[#272422] leading-relaxed">
+                      Klaim ini sudah berstatus{' '}
+                      <strong>{claim.overallStatus}</strong> oleh {admin1Name},
+                      sehingga tidak memerlukan persetujuan {admin2Name} lagi.
+                    </div>
+                  ) : (
+                    <>
+                      {rejectMode && (
+                        <div className="space-y-2 rounded-md bg-[#fde7c2] p-3">
+                          <label
+                            htmlFor="reject-note"
+                            className="block text-xs font-semibold text-[#0a172e]"
+                          >
+                            Alasan Penolakan (wajib diisi)
+                          </label>
+                          <textarea
+                            id="reject-note"
+                            rows={2}
+                            value={decisionNote}
+                            onChange={(e) => setDecisionNote(e.target.value)}
+                            placeholder="Contoh: Nominal tidak sesuai dengan struk terlampir."
+                            className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#272422] focus:border-[#ef8423] focus:outline-none"
+                          />
+                          {noteError && (
+                            <p className="text-xs text-[#DC2626]">{noteError}</p>
+                          )}
+                        </div>
                       )}
-                    </div>
+
+                      {!rejectMode && (
+                        <div>
+                          <label
+                            htmlFor="optional-approve-note"
+                            className="block text-[11px] text-slate-500 mb-1"
+                          >
+                            Catatan opsional
+                          </label>
+                          <input
+                            id="optional-approve-note"
+                            type="text"
+                            value={decisionNote}
+                            onChange={(e) => setDecisionNote(e.target.value)}
+                            placeholder="Catatan persetujuan (opsional)"
+                            className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs text-[#272422] focus:border-[#ef8423] focus:outline-none"
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={handleTriggerApprove}
+                          disabled={isUpdating || myCurrentStatus === 'APPROVED'}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#16A34A] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#15803D] disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>
+                            {myCurrentStatus === 'APPROVED'
+                              ? 'Sudah Anda Setujui'
+                              : 'Approve'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleTriggerReject}
+                          disabled={isUpdating || myCurrentStatus === 'REJECTED'}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#DC2626] bg-white px-3 py-2 text-xs font-semibold text-[#DC2626] transition-colors hover:bg-red-50 disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          <span>{rejectMode ? 'Kirim Penolakan' : 'Reject'}</span>
+                        </button>
+                      </div>
+                    </>
                   )}
-
-                  {!rejectMode && (
-                    <div>
-                      <label
-                        htmlFor="optional-approve-note"
-                        className="block text-[11px] text-slate-500 mb-1"
-                      >
-                        Catatan opsional
-                      </label>
-                      <input
-                        id="optional-approve-note"
-                        type="text"
-                        value={decisionNote}
-                        onChange={(e) => setDecisionNote(e.target.value)}
-                        placeholder="Catatan persetujuan (opsional)"
-                        className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-xs text-[#272422] focus:border-[#ef8423] focus:outline-none"
-                      />
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={handleTriggerApprove}
-                      disabled={isUpdating || myCurrentStatus === 'APPROVED'}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#16A34A] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#15803D] disabled:opacity-50 whitespace-nowrap"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>
-                        {myCurrentStatus === 'APPROVED'
-                          ? 'Sudah Anda Setujui'
-                          : 'Approve'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleTriggerReject}
-                      disabled={isUpdating}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#DC2626] bg-white px-3 py-2 text-xs font-semibold text-[#DC2626] transition-colors hover:bg-red-50 disabled:opacity-50 whitespace-nowrap"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      <span>{rejectMode ? 'Kirim Penolakan' : 'Reject (Revisi)'}</span>
-                    </button>
-                  </div>
                 </div>
               )}
-
-              {/* Employee Revision Shortcut */}
-              {role === 'karyawan' &&
-                claim.overallStatus === 'Perlu Revisi' &&
-                onReviseClick && (
-                  <div className="border-t border-slate-200 pt-4">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onReviseClick(claim);
-                      }}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#ef8423] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#d97318]"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      <span>Revisi & Ajukan Ulang</span>
-                    </button>
-                  </div>
-                )}
             </div>
 
             {/* Right Receipt Preview */}
@@ -479,16 +503,16 @@ export const ClaimDetailModal: React.FC<ClaimDetailModalProps> = ({
         title={
           pendingDecision === 'APPROVED'
             ? `Konfirmasi Approve (${activeAdminName})`
-            : `Konfirmasi Reject & Minta Revisi (${activeAdminName})`
+            : `Konfirmasi Reject (${activeAdminName})`
         }
         description={
           pendingDecision === 'APPROVED'
-            ? `Anda akan menyetujui klaim ini pada kolom ${
-                activeAdminSlot === 'admin_1' ? 'status_admin_1' : 'status_admin_2'
-              } di Google Spreadsheet.`
-            : `Anda akan menolak klaim ini pada kolom ${
-                activeAdminSlot === 'admin_1' ? 'status_admin_1' : 'status_admin_2'
-              } agar karyawan dapat memperbaiki dan mengajukan ulang.`
+            ? activeAdminSlot === 'admin_1'
+              ? `Anda akan menyetujui klaim ini sebagai Admin 1. Status klaim langsung menjadi Disetujui tanpa perlu menunggu ${admin2Name}.`
+              : `Anda akan menandai klaim ini disetujui oleh Admin 2. Status akhir tetap menunggu keputusan ${admin1Name}.`
+            : activeAdminSlot === 'admin_1'
+            ? `Anda akan menolak klaim ini sebagai Admin 1. Klaim yang ditolak tidak dapat direvisi dan tetap tercatat di riwayat karyawan.`
+            : `Anda akan menandai penolakan sebagai Admin 2. Status akhir tetap menunggu keputusan ${admin1Name}.`
         }
         details={[
           { label: 'ID Klaim', value: claim.id },

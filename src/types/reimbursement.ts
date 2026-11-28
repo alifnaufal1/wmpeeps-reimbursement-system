@@ -2,9 +2,9 @@ export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export type OverallStatus =
   | 'Menunggu'
-  | 'Disetujui 1/2'
+  | 'Menunggu Admin 1'
   | 'Disetujui'
-  | 'Perlu Revisi';
+  | 'Ditolak';
 
 export type UserRole = 'karyawan' | 'admin_1' | 'admin_2';
 

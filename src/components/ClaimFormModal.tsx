@@ -158,12 +158,10 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
                 id="claim-form-title"
                 className="font-display text-lg font-bold text-[#0a172e]"
               >
-                {editingClaim
-                  ? `Revisi Pengajuan ${editingClaim.id}`
-                  : 'Ajukan Reimbursement Baru'}
+                Ajukan Reimbursement Baru
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Memerlukan persetujuan {admin1Name} dan {admin2Name} sebelum disetujui.
+                Keputusan akhir persetujuan ditentukan oleh {admin1Name}.
               </p>
             </div>
             <button
@@ -418,16 +416,8 @@ export const ClaimFormModal: React.FC<ClaimFormModalProps> = ({
 
       <ConfirmModal
         open={confirmOpen}
-        title={
-          editingClaim
-            ? 'Konfirmasi Kirim Revisi Reimbursement'
-            : 'Konfirmasi Pengajuan Reimbursement'
-        }
-        description={
-          editingClaim
-            ? 'Revisi akan memperbarui baris klaim di Google Spreadsheet dan mereset status_admin_1 serta status_admin_2 agar ditinjau ulang oleh kedua admin.'
-            : 'Bukti akan diunggah ke Google Drive dan pengajuan dicatat ke Google Spreadsheet untuk ditinjau oleh Mbak Mia dan Mas Akbar.'
-        }
+        title="Konfirmasi Pengajuan Reimbursement"
+        description={`Bukti akan diunggah ke Google Drive dan pengajuan dicatat ke Google Spreadsheet untuk ditinjau oleh ${admin1Name} dan ${admin2Name}.`}
         details={[
           { label: 'Tanggal Pengeluaran', value: expenseDate },
           { label: 'Kategori', value: category },

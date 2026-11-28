@@ -137,10 +137,10 @@ export const SetupView: React.FC<SetupViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5">
               <button
                 type="button"
-                onClick={onDisconnectScriptUrl}
+                onClick={onLogout}
                 className="text-xs font-semibold text-[#033367] hover:underline"
               >
-                Ganti URL Web App Kode.gs
+                Ganti Akun Google
               </button>
               <button
                 type="button"

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Eye, FilePlus2, RotateCcw, Search } from 'lucide-react';
+import { Eye, FilePlus2, Search } from 'lucide-react';
 import { OverallStatus, ReimbursementClaim } from '../types/reimbursement';
 import { formatDateId, formatRupiah } from '../utils/formatters';
 import { PaginationBar } from './PaginationBar';
@@ -11,7 +11,6 @@ interface EmployeeDashboardProps {
   admin2Name: string;
   isLoading: boolean;
   onOpenNewClaim: () => void;
-  onReviseClaim: (claim: ReimbursementClaim) => void;
   onInspectClaim: (claim: ReimbursementClaim) => void;
 }
 
@@ -23,7 +22,6 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
   admin2Name,
   isLoading,
   onOpenNewClaim,
-  onReviseClaim,
   onInspectClaim,
 }) => {
   const [statusFilter, setStatusFilter] = useState<FilterOption>('ALL');
@@ -34,19 +32,20 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
   const metrics = useMemo(() => {
     const totalCount = claims.length;
     const waitingCount = claims.filter(
-      (c) => c.overallStatus === 'Menunggu' || c.overallStatus === 'Disetujui 1/2'
+      (c) =>
+        c.overallStatus === 'Menunggu' || c.overallStatus === 'Menunggu Admin 1'
     ).length;
     const approvedClaims = claims.filter((c) => c.overallStatus === 'Disetujui');
     const approvedNominal = approvedClaims.reduce((sum, c) => sum + c.amount, 0);
-    const revisionCount = claims.filter(
-      (c) => c.overallStatus === 'Perlu Revisi'
+    const rejectedCount = claims.filter(
+      (c) => c.overallStatus === 'Ditolak'
     ).length;
     return {
       totalCount,
       waitingCount,
       approvedCount: approvedClaims.length,
       approvedNominal,
-      revisionCount,
+      rejectedCount,
     };
   }, [claims]);
 
@@ -79,9 +78,9 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
   const filterButtons: Array<{ value: FilterOption; label: string }> = [
     { value: 'ALL', label: 'Semua' },
     { value: 'Menunggu', label: 'Menunggu' },
-    { value: 'Disetujui 1/2', label: 'Disetujui 1/2' },
+    { value: 'Menunggu Admin 1', label: 'Menunggu Admin 1' },
     { value: 'Disetujui', label: 'Disetujui' },
-    { value: 'Perlu Revisi', label: 'Perlu Revisi' },
+    { value: 'Ditolak', label: 'Ditolak' },
   ];
 
   return (
@@ -102,12 +101,12 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
             {metrics.waitingCount}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Butuh {admin1Name} & {admin2Name}
+            Menunggu keputusan {admin1Name}
           </p>
         </div>
 
         <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
-          <p className="text-xs font-medium text-slate-500">Disetujui Penuh (2/2)</p>
+          <p className="text-xs font-medium text-slate-500">Disetujui</p>
           <p className="mt-1.5 font-mono text-2xl font-bold text-[#16A34A] tabular-nums">
             {formatRupiah(metrics.approvedNominal)}
           </p>
@@ -116,21 +115,15 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
           </p>
         </div>
 
-        <div
-          className={`rounded-lg border px-5 py-4 ${
-            metrics.revisionCount > 0
-              ? 'border-[#ef8423]/40 bg-[#fde7c2]/55'
-              : 'border-slate-200 bg-white'
-          }`}
-        >
-          <p className="text-xs font-medium text-[#272422]">Perlu Revisi</p>
+        <div className="rounded-lg border border-slate-200 bg-white px-5 py-4">
+          <p className="text-xs font-medium text-[#272422]">Ditolak</p>
           <p className="mt-1.5 font-mono text-2xl font-bold text-[#DC2626] tabular-nums">
-            {metrics.revisionCount}
+            {metrics.rejectedCount}
           </p>
-          <p className="mt-1 text-xs text-slate-600">
-            {metrics.revisionCount > 0
-              ? 'Periksa catatan penolakan'
-              : 'Tidak ada revisi tertunda'}
+          <p className="mt-1 text-xs text-slate-500">
+            {metrics.rejectedCount > 0
+              ? 'Tersimpan di riwayat akun'
+              : 'Tidak ada klaim ditolak'}
           </p>
         </div>
       </div>
@@ -239,10 +232,10 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
                       <p className="text-[#272422] line-clamp-2 mt-0.5">
                         {claim.reason}
                       </p>
-                      {claim.overallStatus === 'Perlu Revisi' &&
+                      {claim.overallStatus === 'Ditolak' &&
                         (claim.admin1Note || claim.admin2Note) && (
                           <p className="mt-1 text-[11px] text-[#DC2626]">
-                            Catatan: {claim.admin1Note || claim.admin2Note}
+                            Alasan ditolak: {claim.admin1Note || claim.admin2Note}
                           </p>
                         )}
                     </td>
@@ -274,26 +267,14 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({
                       <OverallStatusText status={claim.overallStatus} />
                     </td>
                     <td className="px-5 py-3 align-top text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
-                        {claim.overallStatus === 'Perlu Revisi' && (
-                          <button
-                            type="button"
-                            onClick={() => onReviseClaim(claim)}
-                            className="inline-flex items-center gap-1 rounded bg-[#ef8423] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#d97318]"
-                          >
-                            <RotateCcw className="h-3 w-3" />
-                            <span>Revisi</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onInspectClaim(claim)}
-                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#033367] hover:bg-slate-50"
-                        >
-                          <Eye className="h-3 w-3" />
-                          <span>Detail</span>
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onInspectClaim(claim)}
+                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#033367] hover:bg-slate-50"
+                      >
+                        <Eye className="h-3 w-3" />
+                        <span>Detail</span>
+                      </button>
                     </td>
                   </tr>
                 ))}
