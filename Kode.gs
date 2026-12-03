@@ -20,15 +20,15 @@
  */
 
 const APP_DEFAULTS = {
-  FIREBASE_API_KEY: 'AIzaSyAKQQAq0S6PA-PdKhCda9klS6hnhf7Olkw',
+  FIREBASE_API_KEY: PropertiesService.getScriptProperties().getProperty('FIREBASE_API_KEY'),
   SHEET_REIMBURSEMENTS: 'Reimbursements',
   SHEET_USERS: 'Users',
   SHEET_CONFIG: 'Config',
   DEFAULT_FOLDER_NAME: 'WM.PEEPS - Bukti Reimbursement',
-  ADMIN_1_DEFAULT_NAME: 'Mbak Mia',
-  ADMIN_1_DEFAULT_EMAIL: 'naufalmenjangan@gmail.com',
-  ADMIN_2_DEFAULT_NAME: 'Mas Akbar',
-  ADMIN_2_DEFAULT_EMAIL: 'vincentyohanes7@gmail.com',
+  ADMIN_1_DEFAULT_NAME: 'Mas Alif',
+  ADMIN_1_DEFAULT_EMAIL: PropertiesService.getScriptProperties().getProperty('ADMIN_1_EMAIL'),
+  ADMIN_2_DEFAULT_NAME: 'Mas Vincent',
+  ADMIN_2_DEFAULT_EMAIL: PropertiesService.getScriptProperties().getProperty('ADMIN_2_EMAIL'),
 };
 
 const REIMBURSEMENT_HEADERS = [
