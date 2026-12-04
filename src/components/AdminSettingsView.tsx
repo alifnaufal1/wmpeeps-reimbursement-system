@@ -50,7 +50,16 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   const [admin1Email, setAdmin1Email] = useState(config.admin1Email || '');
   const [admin2Name, setAdmin2Name] = useState(config.admin2Name || 'Mas Akbar');
   const [admin2Email, setAdmin2Email] = useState(config.admin2Email || '');
+  const [hrOvertimeName, setHrOvertimeName] = useState(
+    config.hrOvertimeName || 'HR Overtime'
+  );
+  const [hrOvertimeEmail, setHrOvertimeEmail] = useState(
+    config.hrOvertimeEmail || ''
+  );
   const [driveFolderId, setDriveFolderId] = useState(config.driveFolderId || '');
+  const [overtimeDriveFolderId, setOvertimeDriveFolderId] = useState(
+    config.overtimeDriveFolderId || ''
+  );
   const [appsScriptUrl, setAppsScriptUrl] = useState(config.appsScriptUrl || '');
 
   // Single user add state matching HR columns
@@ -61,6 +70,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   const [newEmail, setNewEmail] = useState('');
   const [newBranchName, setNewBranchName] = useState('');
   const [newRole, setNewRole] = useState<UserRole>('karyawan');
+  const [newSupervisorEmail, setNewSupervisorEmail] = useState('');
 
   // Bulk import state
   const [bulkText, setBulkText] = useState('');
@@ -75,7 +85,10 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     setAdmin1Email(config.admin1Email || '');
     setAdmin2Name(config.admin2Name || 'Mas Akbar');
     setAdmin2Email(config.admin2Email || '');
+    setHrOvertimeName(config.hrOvertimeName || 'HR Overtime');
+    setHrOvertimeEmail(config.hrOvertimeEmail || '');
     setDriveFolderId(config.driveFolderId || '');
+    setOvertimeDriveFolderId(config.overtimeDriveFolderId || '');
     setAppsScriptUrl(config.appsScriptUrl || '');
   }, [config]);
 
@@ -99,12 +112,25 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     return url.toString();
   }, [scriptUrl]);
 
+  const supervisorSelectOptions = useMemo(
+    () =>
+      userDrafts
+        .filter((u) => u.active)
+        .sort((a, b) => a.fullName.localeCompare(b.fullName))
+        .map((u) => ({
+          value: u.email.toLowerCase(),
+          label: `${u.fullName} (${u.email})`,
+        })),
+    [userDrafts]
+  );
+
   const handleAddSingleUser = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = newEmail.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) return;
+    const cleanSupervisor = newSupervisorEmail.trim().toLowerCase();
 
-    const filtered = userDrafts.filter((u) => u.email !== cleanEmail);
+    const filtered = userDrafts.filter((u) => u.email.toLowerCase() !== cleanEmail);
     const next: WhitelistUser[] = [
       ...filtered,
       {
@@ -116,6 +142,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
         branchName: newBranchName.trim(),
         role: newRole,
         active: true,
+        supervisorEmail: cleanSupervisor === cleanEmail ? '' : cleanSupervisor,
       },
     ];
     setUserDrafts(next);
@@ -125,6 +152,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     setNewJobLevel('');
     setNewEmail('');
     setNewBranchName('');
+    setNewRole('karyawan');
+    setNewSupervisorEmail('');
   };
 
   const handleBulkImport = () => {
@@ -137,6 +166,19 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     const existingMap = new Map<string, WhitelistUser>(
       userDrafts.map((u) => [u.email.toLowerCase(), u])
     );
+
+    const parseBulkRole = (raw?: string): UserRole | null => {
+      const val = (raw || '').trim().toLowerCase();
+      if (
+        val === 'karyawan' ||
+        val === 'admin_1' ||
+        val === 'admin_2' ||
+        val === 'hr_overtime'
+      ) {
+        return val;
+      }
+      return null;
+    };
 
     let importedCount = 0;
 
@@ -155,9 +197,19 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       }
 
       if (cols.length >= 5 && cols[4].includes('@')) {
-        // Exact 6-column HR format: Full Name | Organization | Job Position | Job Level | Email | Branch Name
+        // 6-column HR format + optional Role | Active | Supervisor Email
         const email = cols[4].toLowerCase();
         const prev = existingMap.get(email);
+        const parsedRole = parseBulkRole(cols[6]);
+        const rawActive = (cols[7] || '').trim().toLowerCase();
+        const parsedActive =
+          rawActive === 'false' || rawActive === '0' || rawActive === 'nonaktif'
+            ? false
+            : rawActive === 'true' || rawActive === '1' || rawActive === 'aktif'
+            ? true
+            : prev?.active ?? true;
+        const parsedSupervisor = (cols[8] || '').trim().toLowerCase();
+
         existingMap.set(email, {
           fullName: cols[0] || prev?.fullName || email.split('@')[0],
           organization: cols[1] || prev?.organization || '',
@@ -165,8 +217,12 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           jobLevel: cols[3] || prev?.jobLevel || '',
           email,
           branchName: cols[5] || prev?.branchName || '',
-          role: prev?.role || 'karyawan',
-          active: prev?.active ?? true,
+          role: parsedRole || prev?.role || 'karyawan',
+          active: parsedActive,
+          supervisorEmail:
+            parsedSupervisor && parsedSupervisor !== email
+              ? parsedSupervisor
+              : prev?.supervisorEmail || '',
         });
         importedCount++;
       } else {
@@ -184,6 +240,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
               branchName: '',
               role: 'karyawan',
               active: true,
+              supervisorEmail: '',
             });
             importedCount++;
           }
@@ -206,6 +263,29 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     );
   };
 
+  const handleUpdateUserRole = (email: string, nextRole: UserRole) => {
+    setUserDrafts((prev) =>
+      prev.map((u) => (u.email === email ? { ...u, role: nextRole } : u))
+    );
+  };
+
+  const handleUpdateUserSupervisor = (
+    email: string,
+    nextSupervisorEmail: string
+  ) => {
+    const cleanSup = nextSupervisorEmail.trim().toLowerCase();
+    setUserDrafts((prev) =>
+      prev.map((u) =>
+        u.email === email
+          ? {
+              ...u,
+              supervisorEmail: cleanSup === email.toLowerCase() ? '' : cleanSup,
+            }
+          : u
+      )
+    );
+  };
+
   const handleRemoveDraftUser = (email: string) => {
     setUserDrafts((prev) => prev.filter((u) => u.email !== email));
   };
@@ -222,7 +302,10 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
         admin1Email: admin1Email.trim().toLowerCase(),
         admin2Name: admin2Name.trim() || 'Mas Akbar',
         admin2Email: admin2Email.trim().toLowerCase(),
+        hrOvertimeName: hrOvertimeName.trim() || 'HR Overtime',
+        hrOvertimeEmail: hrOvertimeEmail.trim().toLowerCase(),
         driveFolderId: parseDriveFolderId(driveFolderId),
+        overtimeDriveFolderId: parseDriveFolderId(overtimeDriveFolderId),
         appsScriptUrl: appsScriptUrl.trim(),
       });
     } else if (actionType === 'save_users') {
@@ -268,7 +351,8 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
         u.organization.toLowerCase().includes(q) ||
         u.jobPosition.toLowerCase().includes(q) ||
         u.jobLevel.toLowerCase().includes(q) ||
-        u.branchName.toLowerCase().includes(q)
+        u.branchName.toLowerCase().includes(q) ||
+        (u.supervisorEmail || '').toLowerCase().includes(q)
     );
   }, [userDrafts, userSearchQuery]);
 
@@ -456,7 +540,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     searchPlaceholder="Cari cabang..."
                   />
                 </div>
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">
                     Role Aplikasi
                   </label>
@@ -466,9 +550,31 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs focus:border-[#ef8423] focus:outline-none"
                   >
                     <option value="karyawan">Karyawan</option>
+                    <option value="hr_overtime">
+                      HR Overtime ({hrOvertimeName})
+                    </option>
                     <option value="admin_1">Admin 1 ({admin1Name})</option>
                     <option value="admin_2">Admin 2 ({admin2Name})</option>
                   </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="select-supervisor-email"
+                    className="block text-xs font-medium text-slate-600 mb-1"
+                  >
+                    Atasan Langsung (Opsional — untuk Overtime)
+                  </label>
+                  <SearchableSelect
+                    id="select-supervisor-email"
+                    value={newSupervisorEmail}
+                    onChange={setNewSupervisorEmail}
+                    options={supervisorSelectOptions.filter(
+                      (o) => o.value !== newEmail.trim().toLowerCase()
+                    )}
+                    placeholder="Pilih atasan langsung..."
+                    searchPlaceholder="Cari nama atau email atasan..."
+                    emptyText="Tambahkan akun atasan terlebih dahulu."
+                  />
                 </div>
               </div>
 
@@ -569,6 +675,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     <th className="px-4 py-3 whitespace-nowrap">Job Level</th>
                     <th className="px-4 py-3 whitespace-nowrap">Email</th>
                     <th className="px-4 py-3 whitespace-nowrap">Branch Name</th>
+                    <th className="px-4 py-3 whitespace-nowrap">Atasan (Overtime)</th>
                     <th className="px-4 py-3 whitespace-nowrap">Role</th>
                     <th className="px-4 py-3 whitespace-nowrap">Status</th>
                     <th className="px-5 py-3 text-right whitespace-nowrap">Hapus</th>
@@ -578,7 +685,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                   {filteredUsers.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={9}
+                        colSpan={10}
                         className="px-5 py-8 text-center text-slate-500"
                       >
                         {userDrafts.length === 0
@@ -607,12 +714,50 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                         <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
                           {u.branchName || '—'}
                         </td>
-                        <td className="px-4 py-3 font-semibold text-[#033367] whitespace-nowrap">
-                          {u.role === 'admin_1'
-                            ? `Admin 1 (${admin1Name})`
-                            : u.role === 'admin_2'
-                            ? `Admin 2 (${admin2Name})`
-                            : 'Karyawan'}
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <select
+                            value={(u.supervisorEmail || '').toLowerCase()}
+                            onChange={(e) =>
+                              handleUpdateUserSupervisor(u.email, e.target.value)
+                            }
+                            aria-label={`Atasan langsung untuk ${u.fullName}`}
+                            className="max-w-[200px] rounded border border-slate-300 bg-white px-2 py-1 text-xs text-[#272422] focus:border-[#ef8423] focus:outline-none"
+                          >
+                            <option value="">— Tanpa Atasan —</option>
+                            {supervisorSelectOptions
+                              .filter(
+                                (opt) => opt.value !== u.email.toLowerCase()
+                              )
+                              .map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                          </select>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <select
+                            value={u.role}
+                            onChange={(e) =>
+                              handleUpdateUserRole(
+                                u.email,
+                                e.target.value as UserRole
+                              )
+                            }
+                            aria-label={`Role aplikasi untuk ${u.fullName}`}
+                            className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-[#033367] focus:border-[#ef8423] focus:outline-none"
+                          >
+                            <option value="karyawan">Karyawan</option>
+                            <option value="hr_overtime">
+                              HR Overtime ({hrOvertimeName})
+                            </option>
+                            <option value="admin_1">
+                              Admin 1 ({admin1Name})
+                            </option>
+                            <option value="admin_2">
+                              Admin 2 ({admin2Name})
+                            </option>
+                          </select>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           <button
@@ -717,18 +862,56 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs focus:border-[#ef8423] focus:outline-none"
               />
             </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#0a172e] mb-1">
+                Nama HR Overtime (Approver Tahap 2 Overtime)
+              </label>
+              <input
+                type="text"
+                value={hrOvertimeName}
+                onChange={(e) => setHrOvertimeName(e.target.value)}
+                placeholder="HR Overtime"
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs focus:border-[#ef8423] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#0a172e] mb-1">
+                Email Google HR Overtime (Opsional — selain Admin 1 & role hr_overtime)
+              </label>
+              <input
+                type="email"
+                value={hrOvertimeEmail}
+                onChange={(e) => setHrOvertimeEmail(e.target.value)}
+                placeholder="hr@perusahaan.com"
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs focus:border-[#ef8423] focus:outline-none"
+              />
+            </div>
           </div>
 
           <div className="space-y-4 border-t border-slate-200 pt-5">
             <div>
               <label className="block text-xs font-semibold text-[#0a172e] mb-1">
-                ID / URL Folder Google Drive Penyimpanan Bukti
+                ID / URL Folder Google Drive Bukti Reimbursement
               </label>
               <input
                 type="text"
                 value={driveFolderId}
                 onChange={(e) => setDriveFolderId(e.target.value)}
                 placeholder="Folder ID Google Drive"
+                className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs focus:border-[#ef8423] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#0a172e] mb-1">
+                ID / URL Folder Google Drive Bukti Overtime (Opsional)
+              </label>
+              <input
+                type="text"
+                value={overtimeDriveFolderId}
+                onChange={(e) => setOvertimeDriveFolderId(e.target.value)}
+                placeholder="Kosongkan untuk pakai folder Drive utama"
                 className="w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs focus:border-[#ef8423] focus:outline-none"
               />
             </div>
@@ -834,6 +1017,10 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             ? [
                 { label: `Admin 1 (${admin1Name})`, value: admin1Email || '(kosong)' },
                 { label: `Admin 2 (${admin2Name})`, value: admin2Email || '(kosong)' },
+                {
+                  label: `HR Overtime (${hrOvertimeName})`,
+                  value: hrOvertimeEmail || '(mengikuti Admin 1 & role hr_overtime)',
+                },
               ]
             : [{ label: 'Total Karyawan Terdaftar', value: `${userDrafts.length} akun` }]
         }

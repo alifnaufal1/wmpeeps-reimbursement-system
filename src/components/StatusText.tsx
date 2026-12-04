@@ -1,6 +1,10 @@
 import React from 'react';
 import { Check, Clock, XCircle } from 'lucide-react';
-import { ApprovalStatus, OverallStatus } from '../types/reimbursement';
+import {
+  ApprovalStatus,
+  OverallStatus,
+  OvertimeOverallStatus,
+} from '../types/reimbursement';
 
 export const AdminApprovalCell: React.FC<{
   status: ApprovalStatus;
@@ -57,6 +61,49 @@ export const OverallStatusText: React.FC<{ status: OverallStatus }> = ({
       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#033367] whitespace-nowrap">
         <Clock className="h-3.5 w-3.5 shrink-0 text-[#ef8423]" />
         <span>Menunggu Admin 1</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D97706] whitespace-nowrap">
+      <Clock className="h-3.5 w-3.5 shrink-0" />
+      <span>Menunggu</span>
+    </span>
+  );
+};
+
+export const OvertimeOverallStatusText: React.FC<{
+  status: OvertimeOverallStatus;
+}> = ({ status }) => {
+  if (status === 'Disetujui') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#16A34A] whitespace-nowrap">
+        <Check className="h-3.5 w-3.5 shrink-0" />
+        <span>Disetujui</span>
+      </span>
+    );
+  }
+  if (status === 'Ditolak Atasan' || status === 'Ditolak HR') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#DC2626] whitespace-nowrap">
+        <XCircle className="h-3.5 w-3.5 shrink-0" />
+        <span>{status}</span>
+      </span>
+    );
+  }
+  if (status === 'Menunggu Atasan') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#033367] whitespace-nowrap">
+        <Clock className="h-3.5 w-3.5 shrink-0 text-[#ef8423]" />
+        <span>Menunggu Atasan</span>
+      </span>
+    );
+  }
+  if (status === 'Menunggu HR') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#033367] whitespace-nowrap">
+        <Clock className="h-3.5 w-3.5 shrink-0 text-[#ef8423]" />
+        <span>Menunggu HR</span>
       </span>
     );
   }

@@ -1,12 +1,25 @@
 import {
   AppConfig,
   ClaimFormPayload,
+  OvertimeFormPayload,
   ReimbursementClaim,
   WhitelistUser,
   WorkspaceBundle,
 } from '../types/reimbursement';
+import { ACTIVE_FIREBASE_CONFIG } from './firebaseAuth';
 
-const STORAGE_SCRIPT_URL_KEY = 'wm_peeps_script_url';
+const PROJECT_SCOPE = (ACTIVE_FIREBASE_CONFIG.projectId || 'default')
+  .toLowerCase()
+  .replace(/[^a-z0-9_-]/g, '_');
+const STORAGE_SCRIPT_URL_KEY = `wm_peeps_script_url_${PROJECT_SCOPE}`;
+const STORAGE_ENV_URL_KEY = `wm_peeps_script_env_${PROJECT_SCOPE}`;
+
+export function getEnvScriptUrl(): string {
+  const fromEnv =
+    (import.meta.env.VITE_APPS_SCRIPT_URL as string | undefined) || '';
+  const trimmed = fromEnv.trim();
+  return trimmed && isValidAppsScriptUrl(trimmed) ? trimmed : '';
+}
 
 export function getStoredScriptUrl(): string {
   if (typeof window === 'undefined') return '';
@@ -17,10 +30,18 @@ export function getStoredScriptUrl(): string {
     window.localStorage.setItem(STORAGE_SCRIPT_URL_KEY, clean);
     return clean;
   }
+
+  const fromEnv = getEnvScriptUrl();
+  const lastSyncedEnv = window.localStorage.getItem(STORAGE_ENV_URL_KEY) || '';
+  if (fromEnv && fromEnv !== lastSyncedEnv) {
+    window.localStorage.setItem(STORAGE_ENV_URL_KEY, fromEnv);
+    window.localStorage.setItem(STORAGE_SCRIPT_URL_KEY, fromEnv);
+    return fromEnv;
+  }
+
   const fromStorage = window.localStorage.getItem(STORAGE_SCRIPT_URL_KEY) || '';
   if (fromStorage) return fromStorage;
-  const fromEnv = (import.meta.env.VITE_APPS_SCRIPT_URL as string | undefined) || '';
-  return fromEnv.trim();
+  return fromEnv;
 }
 
 export function setStoredScriptUrl(url: string): void {
@@ -95,6 +116,19 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
+function base64ToObjectUrl(base64: string, mimeType?: string): string {
+  const byteChars = atob(base64);
+  const byteNumbers = new Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i++) {
+    byteNumbers[i] = byteChars.charCodeAt(i);
+  }
+  const byteArray = new Uint8Array(byteNumbers);
+  const blob = new Blob([byteArray], {
+    type: mimeType || 'application/octet-stream',
+  });
+  return URL.createObjectURL(blob);
+}
+
 export async function pingAppsScript(
   scriptUrl: string
 ): Promise<{ spreadsheetId: string; spreadsheetTitle: string }> {
@@ -122,7 +156,12 @@ export async function loadWorkspaceBundle(
     action: 'getWorkspaceBundle',
     idToken,
   });
-  return res.bundle;
+  return {
+    ...res.bundle,
+    overtimes: res.bundle.overtimes || [],
+    isSupervisor: Boolean(res.bundle.isSupervisor),
+    isHrOvertime: Boolean(res.bundle.isHrOvertime),
+  };
 }
 
 export async function submitNewClaim(
@@ -218,20 +257,87 @@ export async function fetchReceiptPreview(
     };
   }
 
-  const byteChars = atob(res.base64);
-  const byteNumbers = new Array(byteChars.length);
-  for (let i = 0; i < byteChars.length; i++) {
-    byteNumbers[i] = byteChars.charCodeAt(i);
-  }
-  const byteArray = new Uint8Array(byteNumbers);
-  const blob = new Blob([byteArray], {
-    type: res.mimeType || 'application/octet-stream',
-  });
-
   return {
-    objectUrl: URL.createObjectURL(blob),
+    objectUrl: base64ToObjectUrl(res.base64, res.mimeType),
     externalOnly: false,
     receiptUrl: res.receiptUrl,
+  };
+}
+
+export async function submitNewOvertime(
+  scriptUrl: string,
+  idToken: string,
+  payload: OvertimeFormPayload
+): Promise<string> {
+  if (!payload.file) {
+    throw new Error('Bukti pendukung overtime wajib dilampirkan.');
+  }
+  const fileBase64 = await fileToBase64(payload.file);
+  const res = await callAppsScript<{ ok: boolean; error?: string; id: string }>(
+    scriptUrl,
+    {
+      action: 'submitOvertime',
+      idToken,
+      overtimeDate: payload.overtimeDate,
+      startTime: payload.startTime,
+      endTime: payload.endTime,
+      reason: payload.reason.trim(),
+      fileBase64,
+      fileName: payload.file.name,
+      fileMime: payload.file.type || 'application/octet-stream',
+    }
+  );
+  return res.id;
+}
+
+export async function submitOvertimeDecision(
+  scriptUrl: string,
+  idToken: string,
+  overtimeId: string,
+  actorType: 'supervisor' | 'hr',
+  decision: 'APPROVED' | 'REJECTED',
+  note: string
+): Promise<void> {
+  await callAppsScript<{ ok: boolean; error?: string }>(scriptUrl, {
+    action: 'overtimeDecision',
+    idToken,
+    overtimeId,
+    actorType,
+    decision,
+    note: note.trim(),
+  });
+}
+
+export async function fetchOvertimeEvidencePreview(
+  scriptUrl: string,
+  idToken: string,
+  overtimeId: string
+): Promise<{ objectUrl: string | null; externalOnly: boolean; evidenceUrl: string }> {
+  const res = await callAppsScript<{
+    ok: boolean;
+    error?: string;
+    externalOnly: boolean;
+    base64?: string;
+    mimeType?: string;
+    evidenceUrl: string;
+  }>(scriptUrl, {
+    action: 'getOvertimeEvidencePreview',
+    idToken,
+    overtimeId,
+  });
+
+  if (res.externalOnly || !res.base64) {
+    return {
+      objectUrl: null,
+      externalOnly: true,
+      evidenceUrl: res.evidenceUrl,
+    };
+  }
+
+  return {
+    objectUrl: base64ToObjectUrl(res.base64, res.mimeType),
+    externalOnly: false,
+    evidenceUrl: res.evidenceUrl,
   };
 }
 

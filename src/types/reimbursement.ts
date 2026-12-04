@@ -6,11 +6,20 @@ export type OverallStatus =
   | 'Disetujui'
   | 'Ditolak';
 
-export type UserRole = 'karyawan' | 'admin_1' | 'admin_2';
+export type OvertimeOverallStatus =
+  | 'Menunggu'
+  | 'Menunggu Atasan'
+  | 'Menunggu HR'
+  | 'Disetujui'
+  | 'Ditolak Atasan'
+  | 'Ditolak HR';
+
+export type UserRole = 'karyawan' | 'admin_1' | 'admin_2' | 'hr_overtime';
 
 export type ResolvedSessionRole =
   | 'admin_1'
   | 'admin_2'
+  | 'hr_overtime'
   | 'setup_owner'
   | 'karyawan'
   | 'unregistered';
@@ -59,6 +68,33 @@ export interface ReimbursementClaim {
   bankAccountNumber: string;
 }
 
+export interface OvertimeRecord {
+  rowIndex: number;
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  employeeEmail: string;
+  employeeName: string;
+  supervisorEmail: string;
+  overtimeDate: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  durationMinutes: number;
+  durationHours: number;
+  reason: string;
+  evidenceFileId: string;
+  evidenceUrl: string;
+  evidenceName: string;
+  evidenceMime: string;
+  statusSupervisor: ApprovalStatus;
+  supervisorNote: string;
+  supervisorActedAt: string;
+  statusHr: ApprovalStatus;
+  hrNote: string;
+  hrActedAt: string;
+  overallStatus: OvertimeOverallStatus;
+}
+
 export interface WhitelistUser {
   rowIndex?: number;
   fullName: string;
@@ -69,16 +105,20 @@ export interface WhitelistUser {
   branchName: string;
   role: UserRole;
   active: boolean;
+  supervisorEmail?: string;
 }
 
 export interface AppConfig {
   spreadsheetId: string;
   driveFolderId: string;
+  overtimeDriveFolderId: string;
   companyName: string;
   admin1Email: string;
   admin1Name: string;
   admin2Email: string;
   admin2Name: string;
+  hrOvertimeEmail: string;
+  hrOvertimeName: string;
   appsScriptUrl: string;
   ownerEmail: string;
 }
@@ -87,7 +127,10 @@ export interface WorkspaceBundle {
   config: AppConfig;
   users: WhitelistUser[];
   claims: ReimbursementClaim[];
+  overtimes: OvertimeRecord[];
   resolvedRole: ResolvedSessionRole;
+  isSupervisor: boolean;
+  isHrOvertime: boolean;
   currentUserProfile: WhitelistUser | null;
 }
 
@@ -98,5 +141,13 @@ export interface ClaimFormPayload {
   reason: string;
   bankName: string;
   bankAccountNumber: string;
+  file: File | null;
+}
+
+export interface OvertimeFormPayload {
+  overtimeDate: string;
+  startTime: string;
+  endTime: string;
+  reason: string;
   file: File | null;
 }

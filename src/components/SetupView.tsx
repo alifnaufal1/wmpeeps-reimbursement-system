@@ -9,7 +9,7 @@ import {
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
-import { isValidAppsScriptUrl } from '../services/googleWorkspace';
+import { getEnvScriptUrl, isValidAppsScriptUrl } from '../services/googleWorkspace';
 import { buildAppsScriptCode } from '../utils/appsScriptTemplate';
 
 interface SetupViewProps {
@@ -41,6 +41,7 @@ export const SetupView: React.FC<SetupViewProps> = ({
   const [localError, setLocalError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
+  const envScriptUrl = useMemo(() => getEnvScriptUrl(), []);
   const kodeGsText = useMemo(() => buildAppsScriptCode(), []);
 
   const handleSubmitUrl = (e: React.FormEvent) => {
@@ -135,13 +136,22 @@ export const SetupView: React.FC<SetupViewProps> = ({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5">
-              <button
-                type="button"
-                onClick={onLogout}
-                className="text-xs font-semibold text-[#033367] hover:underline"
-              >
-                Ganti Akun Google
-              </button>
+              <div className="flex flex-wrap items-center gap-4">
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="text-xs font-semibold text-[#033367] hover:underline"
+                >
+                  Ganti Akun Google
+                </button>
+                <button
+                  type="button"
+                  onClick={onDisconnectScriptUrl}
+                  className="text-xs font-semibold text-slate-500 hover:text-[#0a172e] hover:underline"
+                >
+                  Ganti URL Kode.gs / Setup Baru
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={onRetryLoad}
@@ -215,11 +225,11 @@ export const SetupView: React.FC<SetupViewProps> = ({
                     Tempel isi <strong>Kode.gs</strong> lalu klik Save.
                   </li>
                   <li>
-                    Pilih fungsi <span className="font-mono font-semibold text-[#0a172e]">setupSpreadsheet</span> di toolbar atas → klik <strong>Run</strong> 1 kali (otomatis membuat tab <span className="font-mono">Reimbursements</span>, <span className="font-mono">Users</span>, <span className="font-mono">Config</span> & Folder Drive).
+                    Pilih fungsi <span className="font-mono font-semibold text-[#0a172e]">setupSpreadsheet</span> di toolbar atas → klik <strong>Run</strong> 1 kali (otomatis membuat tab <span className="font-mono">Reimbursements</span>, <span className="font-mono">Overtimes</span>, <span className="font-mono">Users</span>, <span className="font-mono">Config</span>, 2 Folder Drive, serta mengisi akun awal jika tab <span className="font-mono">Users</span> masih kosong).
                   </li>
                   <li>
-                    Untuk bulking karyawan, Anda bisa langsung menempel daftar email ke
-                    tab <span className="font-mono font-semibold text-[#0a172e]">Users</span> di Spreadsheet.
+                    Untuk bulking karyawan, Anda bisa langsung menempel daftar karyawan ke
+                    tab <span className="font-mono font-semibold text-[#0a172e]">Users</span> di Spreadsheet atau lewat menu Pengaturan.
                   </li>
                   <li>
                     Klik <strong>Deploy → New deployment → Web app</strong>: pilih{' '}
@@ -270,13 +280,30 @@ export const SetupView: React.FC<SetupViewProps> = ({
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full rounded-md bg-[#ef8423] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#d97318] disabled:opacity-60"
-                >
-                  {isLoading ? 'Menghubungkan ke Kode.gs...' : 'Hubungkan & Masuk Dashboard'}
-                </button>
+                <div className="space-y-2.5">
+                  {envScriptUrl && envScriptUrl !== urlInput.trim() && (
+                    <button
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => {
+                        setUrlInput(envScriptUrl);
+                        setLocalError(null);
+                        onConnectScriptUrl(envScriptUrl);
+                      }}
+                      className="w-full rounded-md border border-[#033367] bg-white px-4 py-2 text-xs font-semibold text-[#033367] transition-colors hover:bg-slate-50 disabled:opacity-60"
+                    >
+                      Gunakan URL Default Environment
+                    </button>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="w-full rounded-md bg-[#ef8423] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#d97318] disabled:opacity-60"
+                  >
+                    {isLoading ? 'Menghubungkan ke Kode.gs...' : 'Hubungkan & Masuk Dashboard'}
+                  </button>
+                </div>
               </form>
             </div>
           </div>

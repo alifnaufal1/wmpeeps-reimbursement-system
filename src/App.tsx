@@ -1,13 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  CalendarClock,
   ClipboardList,
+  Clock,
   FilePlus2,
   History,
   LogOut,
   RefreshCw,
   Settings,
   Unplug,
+  UserCheck,
 } from 'lucide-react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminSettingsView } from './components/AdminSettingsView';
@@ -16,6 +19,9 @@ import { ClaimFormModal } from './components/ClaimFormModal';
 import { EmployeeDashboard } from './components/EmployeeDashboard';
 import { LegalView } from './components/LegalView';
 import { LoginView } from './components/LoginView';
+import { OvertimeDashboard } from './components/OvertimeDashboard';
+import { OvertimeDetailModal } from './components/OvertimeDetailModal';
+import { OvertimeFormModal } from './components/OvertimeFormModal';
 import { SetupView } from './components/SetupView';
 import {
   getVerifiedIdToken,
@@ -33,16 +39,26 @@ import {
   setStoredScriptUrl,
   submitAdminDecision,
   submitNewClaim,
+  submitNewOvertime,
+  submitOvertimeDecision,
 } from './services/googleWorkspace';
 import {
   AppConfig,
   ClaimFormPayload,
+  OvertimeFormPayload,
+  OvertimeRecord,
   ReimbursementClaim,
   WhitelistUser,
   WorkspaceBundle,
 } from './types/reimbursement';
 
-type ActiveTab = 'employee_history' | 'admin_queue' | 'admin_settings';
+type ActiveTab =
+  | 'employee_history'
+  | 'employee_overtime'
+  | 'supervisor_overtime'
+  | 'admin_queue'
+  | 'hr_overtime'
+  | 'admin_settings';
 
 export default function App() {
   const legalPage =
@@ -70,8 +86,11 @@ function MainApp() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('employee_history');
   const [formOpen, setFormOpen] = useState(false);
+  const [overtimeFormOpen, setOvertimeFormOpen] = useState(false);
   const [inspectingClaim, setInspectingClaim] =
     useState<ReimbursementClaim | null>(null);
+  const [inspectingOvertime, setInspectingOvertime] =
+    useState<OvertimeRecord | null>(null);
   const [isMutating, setIsMutating] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -93,18 +112,42 @@ function MainApp() {
         const loaded = await loadWorkspaceBundle(targetUrl, idToken);
         setBundle(loaded);
 
-        if (
+        const canReimburseAdmin =
           loaded.resolvedRole === 'admin_1' ||
-          loaded.resolvedRole === 'admin_2'
-        ) {
-          setActiveTab((prev) =>
-            prev === 'admin_settings' ? 'admin_settings' : 'admin_queue'
-          );
-        } else if (loaded.resolvedRole === 'setup_owner') {
-          setActiveTab('admin_settings');
-        } else {
-          setActiveTab('employee_history');
-        }
+          loaded.resolvedRole === 'admin_2' ||
+          loaded.resolvedRole === 'setup_owner';
+        const canPersonal =
+          loaded.resolvedRole === 'karyawan' ||
+          (loaded.resolvedRole === 'hr_overtime' &&
+            Boolean(loaded.currentUserProfile));
+        const canSettings = canReimburseAdmin || loaded.isHrOvertime;
+        const canHrOvt =
+          loaded.isHrOvertime || loaded.resolvedRole === 'setup_owner';
+
+        setActiveTab((prev) => {
+          const isValid =
+            (prev === 'employee_history' && canPersonal) ||
+            (prev === 'employee_overtime' && canPersonal) ||
+            (prev === 'supervisor_overtime' && loaded.isSupervisor) ||
+            (prev === 'admin_queue' && canReimburseAdmin) ||
+            (prev === 'hr_overtime' && canHrOvt) ||
+            (prev === 'admin_settings' && canSettings);
+          if (isValid) return prev;
+
+          if (
+            loaded.resolvedRole === 'admin_1' ||
+            loaded.resolvedRole === 'admin_2'
+          ) {
+            return 'admin_queue';
+          }
+          if (loaded.resolvedRole === 'hr_overtime') {
+            return 'hr_overtime';
+          }
+          if (loaded.resolvedRole === 'setup_owner') {
+            return 'admin_settings';
+          }
+          return 'employee_history';
+        });
       } catch (err) {
         setDataError(
           err instanceof Error
@@ -244,6 +287,62 @@ function MainApp() {
     }
   };
 
+  const handleSubmitOvertime = async (payload: OvertimeFormPayload) => {
+    if (!user?.email || !bundle) return;
+    setIsMutating(true);
+    setDataError(null);
+    try {
+      const idToken = await getVerifiedIdToken();
+      const overtimeId = await submitNewOvertime(scriptUrl, idToken, payload);
+      showToast(`Pengajuan overtime ${overtimeId} berhasil disimpan ke Spreadsheet.`);
+      setOvertimeFormOpen(false);
+      await refreshWorkspace(scriptUrl, user);
+    } catch (err) {
+      setDataError(
+        err instanceof Error ? err.message : 'Gagal mengirim pengajuan overtime.'
+      );
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleOvertimeDecision = async (
+    overtime: OvertimeRecord,
+    actorType: 'supervisor' | 'hr',
+    decision: 'APPROVED' | 'REJECTED',
+    note: string
+  ) => {
+    if (!user) return;
+    setIsMutating(true);
+    setDataError(null);
+    try {
+      const idToken = await getVerifiedIdToken();
+      await submitOvertimeDecision(
+        scriptUrl,
+        idToken,
+        overtime.id,
+        actorType,
+        decision,
+        note
+      );
+      showToast(
+        decision === 'APPROVED'
+          ? `Overtime ${overtime.id} berhasil disetujui.`
+          : `Overtime ${overtime.id} telah ditolak.`
+      );
+      setInspectingOvertime(null);
+      await refreshWorkspace(scriptUrl, user);
+    } catch (err) {
+      setDataError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan keputusan overtime.'
+      );
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
   const handleSaveConfig = async (nextConfig: AppConfig) => {
     if (!user) return;
     setIsMutating(true);
@@ -279,6 +378,90 @@ function MainApp() {
       setIsMutating(false);
     }
   };
+
+  const currentEmailLower = (user?.email || '').toLowerCase();
+
+  const myPersonalClaims = useMemo(
+    () =>
+      (bundle?.claims || []).filter(
+        (c) => c.employeeEmail.toLowerCase() === currentEmailLower
+      ),
+    [bundle?.claims, currentEmailLower]
+  );
+
+  const myPersonalOvertimes = useMemo(
+    () =>
+      (bundle?.overtimes || []).filter(
+        (o) => o.employeeEmail.toLowerCase() === currentEmailLower
+      ),
+    [bundle?.overtimes, currentEmailLower]
+  );
+
+  const subordinateEmailSet = useMemo(() => {
+    const set = new Set<string>();
+    (bundle?.users || []).forEach((u) => {
+      if (
+        u.active &&
+        (u.supervisorEmail || '').toLowerCase() === currentEmailLower
+      ) {
+        set.add(u.email.toLowerCase());
+      }
+    });
+    return set;
+  }, [bundle?.users, currentEmailLower]);
+
+  const supervisorOvertimes = useMemo(
+    () =>
+      (bundle?.overtimes || []).filter(
+        (o) =>
+          o.supervisorEmail.toLowerCase() === currentEmailLower ||
+          subordinateEmailSet.has(o.employeeEmail.toLowerCase())
+      ),
+    [bundle?.overtimes, currentEmailLower, subordinateEmailSet]
+  );
+
+  const supervisorPendingCount = useMemo(
+    () =>
+      supervisorOvertimes.filter(
+        (o) =>
+          o.overallStatus !== 'Disetujui' &&
+          o.overallStatus !== 'Ditolak Atasan' &&
+          o.overallStatus !== 'Ditolak HR' &&
+          o.statusSupervisor === 'PENDING'
+      ).length,
+    [supervisorOvertimes]
+  );
+
+  const hrOvertimePendingCount = useMemo(() => {
+    const usersByEmail = new Map<string, WhitelistUser>();
+    (bundle?.users || []).forEach((u) =>
+      usersByEmail.set(u.email.toLowerCase(), u)
+    );
+    return (bundle?.overtimes || []).filter((o) => {
+      if (
+        o.overallStatus === 'Disetujui' ||
+        o.overallStatus === 'Ditolak Atasan' ||
+        o.overallStatus === 'Ditolak HR'
+      ) {
+        return false;
+      }
+      const profile = usersByEmail.get(o.employeeEmail.toLowerCase());
+      const supEmail = (
+        o.supervisorEmail ||
+        profile?.supervisorEmail ||
+        ''
+      )
+        .toLowerCase()
+        .trim();
+      const hasSup = Boolean(
+        supEmail && supEmail !== o.employeeEmail.toLowerCase().trim()
+      );
+      return (
+        o.statusHr === 'PENDING' &&
+        (!hasSup || o.statusSupervisor === 'PENDING')
+      );
+    }).length;
+  }, [bundle?.overtimes, bundle?.users]);
 
   if (needsAuth || !user) {
     return (
@@ -326,23 +509,42 @@ function MainApp() {
   }
 
   const role = bundle?.resolvedRole || 'karyawan';
-  const isAdminOrOwner =
+  const isSupervisor = Boolean(bundle?.isSupervisor);
+  const isHrOvertime = Boolean(bundle?.isHrOvertime);
+  const canViewReimbursementAdmin =
     role === 'admin_1' || role === 'admin_2' || role === 'setup_owner';
+  const canManageSettings = canViewReimbursementAdmin || isHrOvertime;
+  const canViewPersonalTabs =
+    role === 'karyawan' ||
+    (role === 'hr_overtime' && Boolean(bundle?.currentUserProfile));
+  const canViewHrOvertime = isHrOvertime || role === 'setup_owner';
+
   const admin1Name = bundle?.config.admin1Name || 'Mbak Mia';
   const admin2Name = bundle?.config.admin2Name || 'Mas Akbar';
+  const hrOvertimeName = bundle?.config.hrOvertimeName || admin1Name;
 
   const roleDisplayLabel =
     role === 'admin_1'
       ? `Admin 1 · ${admin1Name}`
       : role === 'admin_2'
       ? `Admin 2 · ${admin2Name}`
+      : role === 'hr_overtime'
+      ? `HR Overtime · ${hrOvertimeName}`
       : role === 'setup_owner'
       ? 'Setup Owner'
+      : isSupervisor
+      ? 'Karyawan · Atasan'
       : 'Karyawan';
 
   const currentBreadcrumb =
     activeTab === 'admin_queue'
       ? 'Daftar Reimbursement'
+      : activeTab === 'hr_overtime'
+      ? `Daftar Overtime HR (${hrOvertimeName})`
+      : activeTab === 'supervisor_overtime'
+      ? 'Persetujuan Overtime Tim'
+      : activeTab === 'employee_overtime'
+      ? 'Riwayat Overtime Saya'
       : activeTab === 'admin_settings'
       ? 'Pengaturan, Whitelist & Kode.gs'
       : 'Riwayat Reimbursement Saya';
@@ -359,41 +561,106 @@ function MainApp() {
           </div>
 
           <nav className="p-4 space-y-1.5" aria-label="Navigasi utama">
-            {isAdminOrOwner ? (
+            {canViewPersonalTabs && (
               <>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('admin_queue')}
+                  onClick={() => setActiveTab('employee_history')}
                   className={`flex w-full items-center gap-3 rounded-md px-3.5 py-2.5 text-left text-xs font-semibold transition-colors whitespace-nowrap ${
-                    activeTab === 'admin_queue'
+                    activeTab === 'employee_history'
                       ? 'bg-[#033367] text-white'
                       : 'text-slate-300 hover:bg-white/5 hover:text-white'
                   }`}
                 >
-                  <ClipboardList className="h-4 w-4 shrink-0 text-[#ef8423]" />
-                  <span>Daftar Reimbursement</span>
+                  <History className="h-4 w-4 shrink-0 text-[#ef8423]" />
+                  <span>Riwayat Reimbursement</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('admin_settings')}
+                  onClick={() => setActiveTab('employee_overtime')}
                   className={`flex w-full items-center gap-3 rounded-md px-3.5 py-2.5 text-left text-xs font-semibold transition-colors whitespace-nowrap ${
-                    activeTab === 'admin_settings'
+                    activeTab === 'employee_overtime'
                       ? 'bg-[#033367] text-white'
                       : 'text-slate-300 hover:bg-white/5 hover:text-white'
                   }`}
                 >
-                  <Settings className="h-4 w-4 shrink-0 text-[#ef8423]" />
-                  <span>Pengaturan & Whitelist</span>
+                  <Clock className="h-4 w-4 shrink-0 text-[#ef8423]" />
+                  <span>Overtime Saya</span>
                 </button>
               </>
-            ) : (
+            )}
+
+            {isSupervisor && (
               <button
                 type="button"
-                onClick={() => setActiveTab('employee_history')}
-                className="flex w-full items-center gap-3 rounded-md bg-[#033367] px-3.5 py-2.5 text-left text-xs font-semibold text-white whitespace-nowrap"
+                onClick={() => setActiveTab('supervisor_overtime')}
+                className={`flex w-full items-center justify-between gap-2 rounded-md px-3.5 py-2.5 text-left text-xs font-semibold transition-colors whitespace-nowrap ${
+                  activeTab === 'supervisor_overtime'
+                    ? 'bg-[#033367] text-white'
+                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                }`}
               >
-                <History className="h-4 w-4 shrink-0 text-[#ef8423]" />
-                <span>Riwayat Reimbursement</span>
+                <span className="flex items-center gap-3 min-w-0">
+                  <UserCheck className="h-4 w-4 shrink-0 text-[#ef8423]" />
+                  <span className="truncate">Overtime Tim</span>
+                </span>
+                {supervisorPendingCount > 0 && (
+                  <span className="font-mono text-[11px] font-bold text-[#fde7c2] tabular-nums">
+                    {supervisorPendingCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {canViewReimbursementAdmin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('admin_queue')}
+                className={`flex w-full items-center gap-3 rounded-md px-3.5 py-2.5 text-left text-xs font-semibold transition-colors whitespace-nowrap ${
+                  activeTab === 'admin_queue'
+                    ? 'bg-[#033367] text-white'
+                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <ClipboardList className="h-4 w-4 shrink-0 text-[#ef8423]" />
+                <span>Daftar Reimbursement</span>
+              </button>
+            )}
+
+            {canViewHrOvertime && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('hr_overtime')}
+                className={`flex w-full items-center justify-between gap-2 rounded-md px-3.5 py-2.5 text-left text-xs font-semibold transition-colors whitespace-nowrap ${
+                  activeTab === 'hr_overtime'
+                    ? 'bg-[#033367] text-white'
+                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <CalendarClock className="h-4 w-4 shrink-0 text-[#ef8423]" />
+                  <span className="truncate">Daftar Overtime (HR)</span>
+                </span>
+                {hrOvertimePendingCount > 0 && (
+                  <span className="font-mono text-[11px] font-bold text-[#fde7c2] tabular-nums">
+                    {hrOvertimePendingCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {canManageSettings && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('admin_settings')}
+                className={`flex w-full items-center gap-3 rounded-md px-3.5 py-2.5 text-left text-xs font-semibold transition-colors whitespace-nowrap ${
+                  activeTab === 'admin_settings'
+                    ? 'bg-[#033367] text-white'
+                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <Settings className="h-4 w-4 shrink-0 text-[#ef8423]" />
+                <span>Pengaturan & Whitelist</span>
               </button>
             )}
           </nav>
@@ -426,7 +693,7 @@ function MainApp() {
           </div>
 
           <div className="flex items-center gap-2 pt-1">
-            {isAdminOrOwner && (
+            {canManageSettings && (
               <button
                 type="button"
                 onClick={handleDisconnectScriptUrl}
@@ -475,7 +742,7 @@ function MainApp() {
               <span>Sinkronkan</span>
             </button>
 
-            {role === 'karyawan' && (
+            {canViewPersonalTabs && activeTab === 'employee_history' && (
               <button
                 type="button"
                 onClick={() => {
@@ -485,6 +752,19 @@ function MainApp() {
               >
                 <FilePlus2 className="h-3.5 w-3.5" />
                 <span>Ajukan Reimbursement</span>
+              </button>
+            )}
+
+            {canViewPersonalTabs && activeTab === 'employee_overtime' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOvertimeFormOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#ef8423] px-4 py-2 text-xs font-semibold text-white hover:bg-[#d97318] whitespace-nowrap"
+              >
+                <FilePlus2 className="h-3.5 w-3.5" />
+                <span>Ajukan Overtime</span>
               </button>
             )}
           </div>
@@ -510,7 +790,7 @@ function MainApp() {
             </div>
           )}
 
-          {isAdminOrOwner &&
+          {canViewReimbursementAdmin &&
             (!bundle?.config.admin1Email || !bundle?.config.admin2Email) &&
             activeTab !== 'admin_settings' && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-[#fde7c2] px-4 py-3 text-xs text-[#272422]">
@@ -530,9 +810,9 @@ function MainApp() {
             )}
 
           {/* Strictly Role-Separated Views */}
-          {!isAdminOrOwner ? (
+          {activeTab === 'employee_history' && canViewPersonalTabs ? (
             <EmployeeDashboard
-              claims={bundle?.claims || []}
+              claims={myPersonalClaims}
               admin1Name={admin1Name}
               admin2Name={admin2Name}
               isLoading={isLoadingData && !bundle}
@@ -541,7 +821,41 @@ function MainApp() {
               }}
               onInspectClaim={(claim) => setInspectingClaim(claim)}
             />
-          ) : activeTab === 'admin_settings' && bundle ? (
+          ) : activeTab === 'employee_overtime' && canViewPersonalTabs ? (
+            <OvertimeDashboard
+              mode="employee"
+              overtimes={myPersonalOvertimes}
+              users={bundle?.users || []}
+              currentUserEmail={user.email || ''}
+              scriptUrl={scriptUrl}
+              hrName={hrOvertimeName}
+              isLoading={isLoadingData && !bundle}
+              onOpenNewOvertime={() => setOvertimeFormOpen(true)}
+              onInspectOvertime={(ot) => setInspectingOvertime(ot)}
+            />
+          ) : activeTab === 'supervisor_overtime' && isSupervisor ? (
+            <OvertimeDashboard
+              mode="supervisor"
+              overtimes={supervisorOvertimes}
+              users={bundle?.users || []}
+              currentUserEmail={user.email || ''}
+              scriptUrl={scriptUrl}
+              hrName={hrOvertimeName}
+              isLoading={isLoadingData && !bundle}
+              onInspectOvertime={(ot) => setInspectingOvertime(ot)}
+            />
+          ) : activeTab === 'hr_overtime' && canViewHrOvertime ? (
+            <OvertimeDashboard
+              mode="hr"
+              overtimes={bundle?.overtimes || []}
+              users={bundle?.users || []}
+              currentUserEmail={user.email || ''}
+              scriptUrl={scriptUrl}
+              hrName={hrOvertimeName}
+              isLoading={isLoadingData && !bundle}
+              onInspectOvertime={(ot) => setInspectingOvertime(ot)}
+            />
+          ) : activeTab === 'admin_settings' && canManageSettings && bundle ? (
             <AdminSettingsView
               config={bundle.config}
               users={bundle.users}
@@ -550,7 +864,7 @@ function MainApp() {
               onSaveConfig={handleSaveConfig}
               onSaveUsers={handleSaveUsers}
             />
-          ) : (
+          ) : canViewReimbursementAdmin ? (
             <AdminDashboard
               claims={bundle?.claims || []}
               users={bundle?.users || []}
@@ -561,12 +875,24 @@ function MainApp() {
               isLoading={isLoadingData && !bundle}
               onInspectClaim={(claim) => setInspectingClaim(claim)}
             />
+          ) : (
+            <OvertimeDashboard
+              mode={canViewHrOvertime ? 'hr' : 'employee'}
+              overtimes={bundle?.overtimes || []}
+              users={bundle?.users || []}
+              currentUserEmail={user.email || ''}
+              scriptUrl={scriptUrl}
+              hrName={hrOvertimeName}
+              isLoading={isLoadingData && !bundle}
+              onOpenNewOvertime={() => setOvertimeFormOpen(true)}
+              onInspectOvertime={(ot) => setInspectingOvertime(ot)}
+            />
           )}
         </main>
       </div>
 
       {/* Employee Claim Submission Modal */}
-      {!isAdminOrOwner && (
+      {canViewPersonalTabs && (
         <ClaimFormModal
           open={formOpen}
           editingClaim={null}
@@ -577,6 +903,20 @@ function MainApp() {
             setFormOpen(false);
           }}
           onSubmit={handleSubmitClaim}
+        />
+      )}
+
+      {/* Employee Overtime Submission Modal */}
+      {canViewPersonalTabs && (
+        <OvertimeFormModal
+          open={overtimeFormOpen}
+          currentUserProfile={bundle?.currentUserProfile || null}
+          hrName={hrOvertimeName}
+          isSubmitting={isMutating}
+          onClose={() => {
+            setOvertimeFormOpen(false);
+          }}
+          onSubmit={handleSubmitOvertime}
         />
       )}
 
@@ -599,6 +939,37 @@ function MainApp() {
         isUpdating={isMutating}
         onClose={() => setInspectingClaim(null)}
         onAdminDecision={handleAdminDecision}
+      />
+
+      {/* Overtime Detail & Evidence Preview Modal */}
+      <OvertimeDetailModal
+        overtime={inspectingOvertime}
+        employeeProfile={
+          inspectingOvertime
+            ? bundle?.users.find(
+                (u) =>
+                  u.email.toLowerCase() ===
+                  inspectingOvertime.employeeEmail.toLowerCase()
+              ) || null
+            : null
+        }
+        supervisorName={
+          inspectingOvertime?.supervisorEmail
+            ? bundle?.users.find(
+                (u) =>
+                  u.email.toLowerCase() ===
+                  inspectingOvertime.supervisorEmail.toLowerCase()
+              )?.fullName || inspectingOvertime.supervisorEmail
+            : undefined
+        }
+        currentUserEmail={user.email || ''}
+        scriptUrl={scriptUrl}
+        role={role}
+        isHrOvertime={isHrOvertime}
+        hrName={hrOvertimeName}
+        isUpdating={isMutating}
+        onClose={() => setInspectingOvertime(null)}
+        onOvertimeDecision={handleOvertimeDecision}
       />
     </div>
   );

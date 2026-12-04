@@ -1,11 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 
+export type SearchableSelectOption =
+  | string
+  | {
+      value: string;
+      label: string;
+    };
+
 interface SearchableSelectProps {
   id?: string;
   value: string;
   onChange: (nextValue: string) => void;
-  options: string[];
+  options: SearchableSelectOption[];
   placeholder?: string;
   searchPlaceholder?: string;
   emptyText?: string;
@@ -24,6 +31,20 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   const [query, setQuery] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const normalizedOptions = useMemo(
+    () =>
+      options.map((opt) =>
+        typeof opt === 'string' ? { value: opt, label: opt } : opt
+      ),
+    [options]
+  );
+
+  const selectedLabel = useMemo(() => {
+    if (!value) return '';
+    const match = normalizedOptions.find((o) => o.value === value);
+    return match ? match.label : value;
+  }, [normalizedOptions, value]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -58,9 +79,13 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
   const filteredOptions = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter((opt) => opt.toLowerCase().includes(q));
-  }, [options, query]);
+    if (!q) return normalizedOptions;
+    return normalizedOptions.filter(
+      (opt) =>
+        opt.label.toLowerCase().includes(q) ||
+        opt.value.toLowerCase().includes(q)
+    );
+  }, [normalizedOptions, query]);
 
   return (
     <div ref={containerRef} className="relative">
@@ -82,7 +107,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
               value ? 'text-[#272422] font-medium' : 'text-slate-400'
             }`}
           >
-            {value || placeholder}
+            {selectedLabel || placeholder}
           </span>
           <span className="flex items-center gap-1 shrink-0">
             {value && (
@@ -139,15 +164,15 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
               <li className="px-3 py-2.5 text-slate-400">{emptyText}</li>
             ) : (
               filteredOptions.map((opt) => {
-                const isSelected = opt === value;
+                const isSelected = opt.value === value;
                 return (
-                  <li key={opt}>
+                  <li key={opt.value}>
                     <button
                       type="button"
                       role="option"
                       aria-selected={isSelected}
                       onClick={() => {
-                        onChange(opt);
+                        onChange(opt.value);
                         setOpen(false);
                       }}
                       className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors ${
@@ -156,7 +181,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                           : 'text-[#272422] hover:bg-slate-50'
                       }`}
                     >
-                      <span className="truncate">{opt}</span>
+                      <span className="truncate">{opt.label}</span>
                       {isSelected && (
                         <Check className="h-3.5 w-3.5 shrink-0 text-[#ef8423]" />
                       )}
